@@ -63,21 +63,16 @@ struct ScrollConfig: Codable, Equatable {
 }
 
 /// 글로벌 기본 + 앱별 오버라이드 구조(SPEC의 데이터 모델 원칙).
-/// Phase 2는 global만 사용. perApp/오버라이드 UI는 후속 단계.
 struct ScrollSettings: Codable, Equatable, DefaultInitializable {
     var global = ScrollConfig()
-    var perApp: [String: ScrollConfig] = [:]   // bundleID → override (후속)
+    var perApp: [String: ScrollConfig] = [:]   // bundleID → override
 
-    /// 적용할 설정 해석: 앱 오버라이드가 있으면 그것, 없으면 글로벌.
-    func resolved(forBundleID bundleID: String?) -> ScrollConfig {
-        if let bundleID, let override = perApp[bundleID] { return override }
-        return global
-    }
-
-    /// 핫패스용 해석. 오버라이드가 하나도 없으면 `targetBundleID`를 **읽지 않아**
-    /// 커서-앱 창 조회(WindowServer 동기 IPC)를 건너뛴다.
-    func resolved(for context: ProcessingContext) -> ScrollConfig {
-        perApp.isEmpty ? global : resolved(forBundleID: context.targetBundleID)
+    /// 적용할 설정: 앱 오버라이드가 있으면 그것, 없으면 글로벌.
+    /// 오버라이드가 하나도 없으면 `bundleID`를 **평가하지 않는다** — 커서-앱 창 조회
+    /// (WindowServer 동기 IPC)를 핫패스에서 건너뛰기 위한 안전 요구사항.
+    func resolved(forBundleID bundleID: @autoclosure () -> String?) -> ScrollConfig {
+        guard !perApp.isEmpty, let id = bundleID(), let override = perApp[id] else { return global }
+        return override
     }
 }
 

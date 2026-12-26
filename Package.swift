@@ -10,6 +10,11 @@ let package = Package(
         .executableTarget(
             name: "TuneMouse",
             path: "Sources/TuneMouse"
+        ),
+        .testTarget(
+            name: "TuneMouseTests",
+            dependencies: ["TuneMouse"],
+            path: "Tests/TuneMouseTests"
         )
     ]
 )

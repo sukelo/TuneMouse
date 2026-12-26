@@ -11,18 +11,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // 파이프라인 구성요소
     private let contextProvider = AppContextProvider()
-    private let buttonRemap = ButtonRemapTransformer()
-    private let scrollDirection = ScrollDirectionTransformer()
-    private let scrollAccel = ScrollAccelTransformer()
-    private let scrollSpeed = ScrollSpeedTransformer()
-    private let smoothAnimator = SmoothScrollAnimator()
-    private lazy var smoothScroll = SmoothScrollTransformer(animator: smoothAnimator)
+    private let logsEvents = UserDefaults.standard.bool(forKey: "debugEventLogging")
+    private lazy var buttonRemap = ButtonRemapProcessor(logsEvents: logsEvents)
+    private lazy var scrollProcessor = ScrollProcessor(logsEvents: logsEvents)
     private lazy var tapController: EventTapController = {
-        let debug = UserDefaults.standard.bool(forKey: "debugEventLogging")
-        var transformers: [EventTransformer] = [buttonRemap, scrollDirection, scrollAccel, scrollSpeed, smoothScroll]
-        if debug { transformers.append(DebugLoggingTransformer()) } // 맨 뒤 → 변환 후 최종값 로그
-        Log.tap.notice("파이프라인 변환기 \(transformers.count)개 (debug=\(debug, privacy: .public))")
-        let pipeline = EventPipeline(transformers: transformers, contextProvider: contextProvider)
+        Log.tap.notice("파이프라인 구성 (debug=\(self.logsEvents, privacy: .public))")
+        let pipeline = EventPipeline(
+            scroll: scrollProcessor,
+            buttons: buttonRemap,
+            appUnderCursor: { [contextProvider] in contextProvider.bundleID(atScreenPoint: $0) },
+            frontmostApp: { [contextProvider] in contextProvider.currentBundleID }
+        )
         return EventTapController(processor: pipeline)
     }()
 
@@ -52,10 +51,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] enabled, hasAccessibility in
                 Log.tap.notice("상태 갱신: enabled=\(enabled, privacy: .public) hasAX=\(hasAccessibility, privacy: .public)")
                 let active = enabled && hasAccessibility
-                if !active {
-                    self?.buttonRemap.reset()    // 소비 상태 초기화(스턱/잔류 방지)
-                    self?.smoothAnimator.reset() // 잔여 합성 스크롤 즉시 중단 — "끄면 꺼진다"
-                }
                 self?.tapController.setEnabled(active)
                 self?.appState.setTapActive(self?.tapController.isInstalled ?? false)
             }
@@ -80,12 +75,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.watchdogTick() }
             .store(in: &cancellables)
 
-        // 스크롤 설정 → 변환기 파라미터 라이브 반영
+        // 스크롤 설정 → 처리기에 라이브 반영
         scrollSettings.$settings
-            .sink { [weak self] settings in self?.applyScrollSettings(settings) }
+            .sink { [weak self] settings in self?.scrollProcessor.settings = settings }
             .store(in: &cancellables)
 
-        // 버튼 매핑 → 변환기 라이브 반영
+        // 버튼 매핑 → 처리기에 라이브 반영
         buttonMappings.$mappings
             .sink { [weak self] mappings in self?.buttonRemap.mappings = mappings }
             .store(in: &cancellables)
@@ -94,14 +89,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appState.$isCapturingButton
             .sink { [weak self] capturing in self?.buttonRemap.isSuspended = capturing }
             .store(in: &cancellables)
-    }
-
-    private func applyScrollSettings(_ settings: ScrollSettings) {
-        // 모든 스크롤 변환기가 앱별 해석을 하도록 전체 설정 전달
-        scrollDirection.settings = settings
-        scrollAccel.settings = settings
-        scrollSpeed.settings = settings
-        smoothScroll.settings = settings
     }
 
     /// 주기적 건강 점검. refreshAccessibility가 권한 변화를 @Published로 알리면

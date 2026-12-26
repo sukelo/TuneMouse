@@ -1,15 +1,15 @@
 import AppKit
 import Combine
 
-/// 앱 전역 상태. 현재는 활성화 토글 + 접근성 권한 상태만.
-/// 추후 스크롤/버튼/앱별 오버라이드 설정이 이 계층(또는 별도 SettingsStore)으로 확장된다.
+/// 앱 전역 상태: 활성화 의사, 접근성 권한, 탭 실동작, 패닉 키 등록, 버튼 녹화, 로그인 시작.
+/// 스크롤/버튼 설정은 각자의 Store가 가진다.
 @MainActor
 final class AppState: ObservableObject {
     private enum Keys {
         static let isEnabled = "isEnabled"
     }
 
-    /// 전체 기능 on/off. 패닉 키/메뉴바 토글이 이 값을 건드린다. (지금은 상태만, 기능 연결은 Phase 1+)
+    /// 전체 기능 on/off. 패닉 키/메뉴바 토글이 이 값을 건드리고, AppDelegate가 탭에 반영한다.
     @Published var isEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isEnabled, forKey: Keys.isEnabled)

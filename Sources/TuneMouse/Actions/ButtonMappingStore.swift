@@ -7,20 +7,41 @@ struct ButtonMapping: Codable, Equatable, Identifiable {
     var action: ActionType
 }
 
-/// 글로벌 + 앱별 오버라이드 구조(Phase 2 ScrollSettings와 동일 패턴).
-/// 앱 오버라이드가 있으면 글로벌을 대체(통과=빈 배열, 커스텀=자체 목록).
+/// 글로벌 + 앱별 오버라이드 구조. 앱별 매핑은 **지정한 버튼만** 글로벌을 덮어쓴다.
 struct ButtonMappings: Codable, Equatable, DefaultInitializable {
     var global: [ButtonMapping] = []
     var perApp: [String: [ButtonMapping]] = [:]
 
-    func resolved(forBundleID bundleID: String?) -> [ButtonMapping] {
-        if let bundleID, let override = perApp[bundleID] { return override }
-        return global
+    /// 매핑 추가(`bundleID` nil = 글로벌). 같은 범위에 같은 트리거가 있으면 교체한다.
+    mutating func add(_ mapping: ButtonMapping, bundleID: String?) {
+        var list = bundleID.map { perApp[$0] ?? [] } ?? global
+        let index = list.firstIndex { $0.trigger == mapping.trigger } ?? list.endIndex
+        list.removeAll { $0.trigger == mapping.trigger }
+        list.insert(mapping, at: index) // index 앞에는 같은 트리거가 없어 범위를 벗어나지 않는다
+        if let bundleID {
+            perApp[bundleID] = list
+        } else {
+            global = list
+        }
     }
 
-    /// 핫패스용 해석 — 오버라이드가 없으면 포커스 앱 조회를 건너뛴다(ScrollSettings와 동일 패턴).
-    func resolved(for context: ProcessingContext) -> [ButtonMapping] {
-        perApp.isEmpty ? global : resolved(forBundleID: context.targetBundleID)
+    /// 눌린 버튼에 적용할 매핑. 앱 → 글로벌 순.
+    /// 앱별 매핑이 하나도 없으면 `bundleID`를 평가하지 않는다(핫패스에서 앱 조회 생략).
+    func mapping(button: Int64, modifiers: UInt64, bundleID: @autoclosure () -> String?) -> ButtonMapping? {
+        if !perApp.isEmpty, let id = bundleID(), let list = perApp[id],
+           let found = Self.match(list, button: button, modifiers: modifiers) {
+            return found
+        }
+        return Self.match(global, button: button, modifiers: modifiers)
+    }
+
+    /// modifier 조합이 정확히 일치하는 매핑을 우선, 없으면 modifier 없는 매핑으로 폴백.
+    /// 폴백이 없으면 Shift 등을 누른 채 옆버튼을 눌렀을 때 매핑이 조용히 안 먹는다
+    /// (현재 UI는 trigger.modifiers를 항상 0으로 만든다).
+    /// 예전 저장본에 같은 트리거가 겹쳐 있으면 나중에 추가한 것이 사용자의 마지막 의도다.
+    private static func match(_ list: [ButtonMapping], button: Int64, modifiers: UInt64) -> ButtonMapping? {
+        list.last { $0.trigger == ButtonTrigger(button: button, modifiers: modifiers) }
+            ?? list.last { $0.trigger == ButtonTrigger(button: button) }
     }
 }
 

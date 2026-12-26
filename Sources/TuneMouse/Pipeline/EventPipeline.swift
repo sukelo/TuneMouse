@@ -1,39 +1,34 @@
 import CoreGraphics
 
-/// 순서 있는 변환기 체인. EventTapController에서 단일 `EventProcessor` 로 쓰인다.
-/// 활성 변환기를 순서대로 통과시키며, 각 변환기는 in-place 수정(passUnchanged) 또는 교체/소비를 한다.
+/// EventTapController가 쓰는 단일 `EventProcessor`. 이벤트 종류로 스크롤/버튼을 나눈다.
+///
+/// 앱별 오버라이드의 대상 앱은 종류마다 다르다: 스크롤은 커서 아래 창으로 라우팅되므로 **커서 아래 앱**,
+/// 버튼은 **포커스 앱**. 조회는 처리기가 필요할 때만 평가한다(오버라이드가 없으면 조회 없음).
 final class EventPipeline: EventProcessor {
-    private let transformers: [EventTransformer]
-    private let contextProvider: AppContextProvider
+    private let scroll: ScrollProcessor
+    private let buttons: ButtonRemapProcessor
+    private let appUnderCursor: (CGPoint) -> String?
+    private let frontmostApp: () -> String?
 
-    init(transformers: [EventTransformer], contextProvider: AppContextProvider) {
-        self.transformers = transformers
-        self.contextProvider = contextProvider
+    init(scroll: ScrollProcessor,
+         buttons: ButtonRemapProcessor,
+         appUnderCursor: @escaping (CGPoint) -> String?,
+         frontmostApp: @escaping () -> String?) {
+        self.scroll = scroll
+        self.buttons = buttons
+        self.appUnderCursor = appUnderCursor
+        self.frontmostApp = frontmostApp
     }
 
     func process(type: CGEventType, event: CGEvent) -> ProcessResult {
-        // 스크롤은 커서 아래 창으로 라우팅되므로 오버라이드도 커서 기준. 그 외(버튼)는 포커스 앱.
-        // 해석은 지연 — 앱별 오버라이드가 없으면 변환기가 읽지 않아 창 조회가 아예 안 일어난다.
-        let location = event.location
-        let context = ProcessingContext { [contextProvider] in
-            type == .scrollWheel
-                ? contextProvider.bundleID(atScreenPoint: location)
-                : contextProvider.currentBundleID
+        if type == .scrollWheel {
+            return scroll.process(event, bundleID: appUnderCursor(event.location))
         }
-        var current = event
-        var replaced = false
+        return buttons.process(type: type, event: event, bundleID: frontmostApp())
+    }
 
-        for transformer in transformers where transformer.isEnabled {
-            switch transformer.transform(event: current, type: type, context: context) {
-            case .passUnchanged:
-                continue
-            case .transformed(let newEvent):
-                current = newEvent
-                replaced = true
-            case .discard:
-                return .discard
-            }
-        }
-        return replaced ? .transformed(current) : .passUnchanged
+    func reset() {
+        scroll.reset()
+        buttons.reset()
     }
 }

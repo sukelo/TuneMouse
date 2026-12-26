@@ -3,7 +3,7 @@ import Foundation
 import QuartzCore
 
 /// 전역 마우스 이벤트 탭의 생성/생명주기/재활성화를 담당.
-/// Phase 1은 메인 런루프에 콜백을 등록(통과 단계라 충분히 빠름). 후속 단계에서 부하 시 전용 스레드로 이전.
+/// 콜백은 메인 런루프에 등록한다.
 ///
 /// 동시성: 콜백은 메인 런루프에서 실행되고, install/uninstall도 메인(AppDelegate)에서 호출 →
 /// 사실상 메인 스레드 단일 접근. (전용 스레드 이전 시 상태 접근 재검토 필요.)
@@ -30,7 +30,7 @@ final class EventTapController {
     }
 
     /// 관심 이벤트: 스크롤 + **추가 버튼(2번 이상)** 만.
-    /// 좌/우 클릭과 그 드래그는 매핑 대상이 아니므로(ButtonRemapTransformer가 button >= 2만 처리)
+    /// 좌/우 클릭과 그 드래그는 매핑 대상이 아니므로(ButtonRemapProcessor가 button >= 2만 처리)
     /// 아예 캡처하지 않는다 — 드래그 중 핫패스 부하를 없애고, 좌클릭이 소비될 여지를 원천 차단.
     private static let eventMask: CGEventMask = {
         let types: [CGEventType] = [
@@ -71,7 +71,9 @@ final class EventTapController {
     }
 
     /// 탭 비활성화 + 런루프에서 제거 + 무효화.
+    /// 사용자가 끔·과부하 포기·종료가 모두 여기를 지난다 — "끄면 꺼진다"는 정리를 여기 한 곳에서 한다.
     func uninstall() {
+        processor.reset()
         guard let port = tapPort else { return }
         CGEvent.tapEnable(tap: port, enable: false)
         if let source = runLoopSource {
@@ -107,7 +109,7 @@ final class EventTapController {
     }
 
     /// 콜백 핫패스. C 트램펄린에서 호출.
-    fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         // 탭이 OS에 의해 비활성화되면 재활성화 (안전 설계).
         // 단, 무조건 즉시 재활성화하면 콜백이 느릴 때 "멈춤 → 해제 → 재설치 → 멈춤"이 반복되어
         // 사용자에게는 시스템 전체 마우스가 얼어붙은 것으로 보인다. 반복되면 포기하고 알린다.

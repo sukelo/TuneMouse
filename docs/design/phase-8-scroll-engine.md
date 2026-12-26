@@ -1,6 +1,6 @@
 # Phase 8 — 스크롤 엔진 일원화 + 버튼 규칙 정리 + 테스트
 
-상태: 진행 중
+상태: 검토 대기
 
 > 목표: 스크롤을 "한 번 읽기 → 숫자만 계산 → 한 번 내보내기"로 바꾸고, 계산부에 자동 테스트를 붙인다.
 > 관련: [SPEC.md](../../SPEC.md), 다음 단계: 이벤트 탭 전용 스레드 이전(Phase 9, 이 문서 범위 아님)
@@ -92,16 +92,64 @@
 
 ## 완료 기준
 
-- [ ] `swift build -c debug`·`-c release` 경고 0, `scripts/test.sh` 전부 통과
-- [ ] `scripts/build.sh`가 이 worktree에서 번들을 만든다(실행은 하지 않는다)
-- [ ] 스크롤 필드 이름이 `ScrollDelta.swift`와 연속 이벤트 합성·분류 코드 밖에 없다(`rg scrollWheelEvent Sources`)
-- [ ] 삭제한 타입의 이름이 소스·현행 문서에 남아 있지 않다(과거 phase 문서는 그대로 둔다)
-- [ ] 이 문서의 «결과»·«CI 변경안»을 채우고 상태를 `검토 대기`로 바꿔 커밋
+- [x] `swift build -c debug`·`-c release` 경고 0, `scripts/test.sh` 전부 통과
+- [x] `scripts/build.sh`가 이 worktree에서 번들을 만든다(실행은 하지 않는다)
+- [x] 스크롤 필드 이름이 `ScrollDelta.swift`와 연속 이벤트 합성·분류 코드 밖에 없다(`rg scrollWheelEvent Sources`)
+- [x] 삭제한 타입의 이름이 소스·현행 문서에 남아 있지 않다(과거 phase 문서는 그대로 둔다)
+- [x] 이 문서의 «결과»·«CI 변경안»을 채우고 상태를 `검토 대기`로 바꿔 커밋
 
 ## CI 변경안
 
-(작업자가 채운다)
+`.github/workflows/build.yml`의 «빌드 (release)» 다음에 테스트 단계를 넣는다(적용은 사람이 한다).
+
+```yaml
+      - name: 테스트
+        run: ./scripts/test.sh
+```
+
+러너(`macos-latest`)는 풀 Xcode라 `test.sh`가 옵션 없이 `swift test`를 부른다. 이 경로는 이 맥에서 확인하지 못했다.
 
 ## 결과
 
-(작업자가 채운다: 바꾼 것, 실행한 검증과 출력 요약, 설계와 달라진 점, 확인하지 못한 것)
+### 바꾼 것
+
+- `Scroll/`: `ScrollDelta`(필드 읽기·쓰기) / `ScrollEngine`(순수 계산) / `ScrollProcessor`(실행) / `ContinuousScroll`(픽셀 이벤트 합성) 추가. `SmoothScrollAnimator`는 픽셀 거리를 받고 출력을 주입받는다.
+- `Transformers/`, `EventTransformer.swift`(`ProcessingContext`·`DebugLoggingTransformer` 포함), `ClickKind` 삭제.
+- `EventPipeline`은 종류로 나누기만 하고, `reset()`은 `EventTapController.uninstall()` 한 곳에서 부른다.
+- 버튼: `ButtonMappings.add`(교체) / `.mapping`(앱의 지정 버튼만 덮어쓰기). 앱별 추가 화면에 안내 문구.
+- `Tests/TuneMouseTests`(35개), `scripts/test.sh`, `CLAUDE.md`·`SPEC.md`·`README.md` 갱신.
+
+### 검증
+
+- 전제 재확인: `CGEvent`에 line → point → fixed 순으로 쓰면 값 조합 441개가 모두 그대로 읽혔다. line을 쓰면 point/fixed가 재계산된다.
+- `swift package clean` 뒤 `swift build -c debug`·`-c release`: 경고 0.
+- `scripts/test.sh`: 35개 통과, 경고 0.
+- `scripts/build.sh`: `dist/TuneMouse.app` 생성, `TuneMouse Dev`로 서명. 실행하지 않았다.
+- `rg scrollWheelEvent Sources`: `ScrollDelta.swift`, `ContinuousScroll.swift`, `EventClassifier.swift`만 나온다.
+- 결함이 테스트에 걸리는지: 옛 동작을 새 코드에 잠시 되살려 돌렸다(옛 커밋을 그대로 돌린 것은 아니다). 13개가 실패했고 복원 후 모두 통과했다.
+
+| 되살린 동작 | 실패한 테스트 |
+|---|---|
+| 필드를 하나씩 읽고 쓰기 (반전 → `-1/8/1.0`, 2배 → point 32·fixed 4.0, 위 «배경»의 값과 같다) | `invertNegatesAllThreeFields`, `speedIsAppliedOnce`, `directionTimesSpeed`, `fractionalSpeedAccumulatesLineRemainder` |
+| 속도를 정수 line으로 깎은 뒤 부드러움 | `slowSmoothScrollDoesNotLeakOriginal`, `smoothDistanceKeepsFraction` |
+| 뒤에 추가 + 먼저 것 발사 | `remappingSameTriggerReplaces`, `replacingStaysWithinScope`, `storedDuplicatesFireTheNewest` |
+| 앱 목록이 글로벌을 대체 | `appMappingOverridesOnlyItsButtons`, `lookupOrder` |
+| `uninstall()`에 정리 없음 | `uninstallResetsProcessor`, `givingUpOnOverloadResetsProcessor` |
+
+### 설계와 달라진 점
+
+- `scripts/test.sh`에 `-disable-cross-import-overlays`를 더했다. CommandLineTools에는 `_Testing_Foundation`의 swiftmodule이 없어, 테스트 파일이 `Foundation`을 함께 import하면 빌드가 실패한다.
+- `ButtonRemapTransformer`는 `ButtonRemapProcessor`로 이름을 바꿔 `Actions/`로 옮겼다.
+- 설계에 없던 판단: 예전 저장본에 같은 트리거가 이미 겹쳐 있으면 **나중에 추가한 것**이 발사된다(전에는 먼저 것).
+- 과부하 경로를 테스트하려고 `EventTapController.handle`의 `fileprivate`를 뗐다.
+- 디버그 로그에는 앱을 실제로 조회한 경우 `app=`도 남긴다.
+
+### 알아 둘 것
+
+- **이 빌드에서 버튼 매핑을 저장한 뒤 이전 빌드로 되돌아가면 매핑이 비어 보인다.** 이전 빌드는 `clickKind` 키가 없으면 디코드에 실패한다(같은 모양의 타입으로 확인). 원본은 `buttonMappings.corrupted` 키에 남는다.
+- 앱별 매핑이 글로벌을 덮어쓰기만 하므로, 특정 앱에서 글로벌 버튼 매핑을 **끄는** 방법은 없다(전에는 그 앱에 다른 버튼을 하나 지정하면 모두 꺼졌다).
+
+### 확인하지 못한 것
+
+- 실제 마우스로의 동작(탭 설치, 스크롤 방향·속도·부드러움 체감, 옆 버튼 발사)과 설정창의 안내 문구 표시. 앱을 띄우지 않았다.
+- 풀 Xcode 환경(CI)에서의 테스트 실행.

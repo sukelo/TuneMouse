@@ -123,8 +123,8 @@ enum MouseButtonNames {
     }
 }
 
-/// 버튼 매핑 편집 섹션(v1). 버튼을 직접 눌러 지정 + 동작(프리셋/단축키) + 적용 범위(글로벌/앱별).
-/// 홀드/더블/드래그 트리거는 후속.
+/// 버튼 매핑 편집 섹션. 버튼을 직접 눌러 지정 + 동작(프리셋/단축키) + 적용 범위(글로벌/앱별).
+/// 트리거는 클릭만 지원한다(홀드/더블/드래그 없음).
 struct ButtonMappingSection: View {
     @ObservedObject var store: ButtonMappingStore
     @ObservedObject var appState: AppState
@@ -206,6 +206,8 @@ struct ButtonMappingSection: View {
                         .buttonStyle(.borderless)
                         .help("실행 중인 앱 목록 새로고침")
                 }
+                Text("여기서 지정한 버튼만 바뀌고 나머지는 글로벌 매핑을 따릅니다")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -270,12 +272,8 @@ struct ButtonMappingSection: View {
             action = .keystroke(combo)
         }
         let mapping = ButtonMapping(trigger: ButtonTrigger(button: Int64(button)), action: action)
-        if scopeIsGlobal {
-            store.mappings.global.append(mapping)
-        } else {
-            guard !bundleID.isEmpty else { return }
-            store.mappings.perApp[bundleID, default: []].append(mapping)
-        }
+        guard scopeIsGlobal || !bundleID.isEmpty else { return }
+        store.mappings.add(mapping, bundleID: scopeIsGlobal ? nil : bundleID)
         recorder.combo = nil
         buttonRecorder.button = nil
     }
