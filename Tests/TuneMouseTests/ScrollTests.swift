@@ -194,6 +194,19 @@ import Testing
         #expect(recorder.animated.isEmpty)
     }
 
+    @Test func disengagedAnimatorDropsTheRemainder() {
+        var engaged = true
+        var posts = 0
+        let animator = SmoothScrollAnimator(isEngaged: { engaged }, post: { _, _ in posts += 1 })
+        animator.add(vertical: 60, horizontal: 0, fraction: 0.35)
+        animator.tick()
+        engaged = false
+        animator.tick()
+        engaged = true
+        animator.tick()
+        #expect(posts == 1)
+    }
+
     @Test func synthesizedScrollIsContinuousAndMarked() throws {
         let event = try #require(ContinuousScroll.makeEvent(vertical: 7, horizontal: -3))
         #expect(EventClassifier.isContinuousScroll(event))

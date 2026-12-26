@@ -2,12 +2,6 @@ import CoreGraphics
 import Testing
 @testable import TuneMouse
 
-private final class ResetCounter: EventProcessor {
-    var resets = 0
-    func process(type: CGEventType, event: CGEvent) -> ProcessResult { .passUnchanged }
-    func reset() { resets += 1 }
-}
-
 @MainActor
 @Suite struct PipelineTests {
     let recorder = Recorder()
@@ -59,22 +53,5 @@ private final class ResetCounter: EventProcessor {
         let event = wheel(1)
         _ = pipeline.process(type: .scrollWheel, event: event)
         #expect(Raw.vertical(event).line == 0)
-    }
-
-    @Test func uninstallResetsProcessor() {
-        let processor = ResetCounter()
-        let controller = EventTapController(processor: processor)
-        controller.setEnabled(false)
-        #expect(processor.resets == 1)
-    }
-
-    @Test func givingUpOnOverloadResetsProcessor() {
-        let processor = ResetCounter()
-        let controller = EventTapController(processor: processor)
-        for _ in 0..<5 {
-            _ = controller.handle(type: .tapDisabledByTimeout, event: wheel(1))
-        }
-        #expect(controller.isDisabledByOverload)
-        #expect(processor.resets == 1)
     }
 }

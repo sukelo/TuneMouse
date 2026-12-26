@@ -1,6 +1,6 @@
 # Phase 9 — 이벤트 탭 전용 스레드
 
-상태: 진행 중
+상태: 검토 대기
 
 > 목표: 설정창·메뉴 등 메인 스레드가 멈춰도 휠과 추가 버튼이 막히지 않게 한다.
 > 관련: [phase-8-scroll-engine.md](phase-8-scroll-engine.md)(선행), [phase-1-event-tap.md](phase-1-event-tap.md) F6
@@ -76,11 +76,66 @@
 
 ## 완료 기준
 
-- [ ] `swift build -c debug`·`-c release` 경고 0, `scripts/test.sh` 전부 통과
-- [ ] `scripts/build.sh`가 worktree에서 번들을 만든다(실행은 하지 않는다)
-- [ ] 메인에서 탭 스레드를 동기로 기다리는 코드가 없다
-- [ ] «결과»를 채우고 상태를 `검토 대기`로 바꿔 커밋
+- [x] `swift build -c debug`·`-c release` 경고 0, `scripts/test.sh` 전부 통과
+- [x] `scripts/build.sh`가 worktree에서 번들을 만든다(실행은 하지 않는다)
+- [x] 메인에서 탭 스레드를 동기로 기다리는 코드가 없다
+- [x] «결과»를 채우고 상태를 `검토 대기`로 바꿔 커밋
 
 ## 결과
 
-(작업자가 채운다: 바꾼 것, 실행한 검증과 출력 요약, 설계와 달라진 점, 확인하지 못한 것)
+### 바꾼 것
+
+| 파일 | 역할 |
+|---|---|
+| `EventTap/EventTapThread` | 탭 스레드(자체 런루프, 보낸 순서대로 실행) |
+| `EventTap/EventTapService` | 메인 쪽 입구. 탭 스레드의 객체를 소유하고 명령·스냅샷을 보낸다 |
+| `EventTap/EventTapController` | 탭 스레드 전용. 설치 정책·워치독·과부하·멈춤 통과·콜백 |
+| `EventTap/SystemEventTap` | 실제 CGEvent 탭. 설치된 동안 컨트롤러를 +1로 붙잡는다 |
+| `EventTap/EngageSwitch`, `EventTap/MainThreadMonitor` | 끄기 플래그, 메인 멈춤 판정 |
+| `Pipeline/WorkspaceObserver` | 앱 전환·종료 알림을 메인에서 받아 넘긴다 |
+
+`AppContextProvider`와 애니메이터는 탭 스레드에서만 돈다. `ProcessResult.transformed`를 삭제했고, `CLAUDE.md`·`SPEC.md`·`README.md`를 갱신했다.
+
+### 검증
+
+- `swift package clean` 뒤 `swift build -c debug`·`-c release`: 경고 0.
+- `scripts/test.sh`: 53개 통과, 경고 0. 반복 40회 실패 0.
+- `scripts/build.sh`: 번들 생성, `TuneMouse Dev`로 서명. 실행하지 않았다.
+- `rg`로 확인: `Sources`에 `performAndWait`·`main.sync`·`.sync`·세마포어·`CFRunLoopGetMain`·`RunLoop.main.add`가 없고, 메인 런루프를 전제한 주석도 없다. (`StatusItemController`의 `receive(on: RunLoop.main)`은 메인 안의 UI 갱신이다.)
+- 장치를 하나씩 망가뜨리고 테스트가 잡는지 확인했다(복원 후 전부 통과).
+
+| 망가뜨린 것 | 실패한 테스트 |
+|---|---|
+| 콜백의 끄기 스위치 확인 제거 | `disengagedSwitchSkipsProcessorEvenBeforeRemoval` |
+| 애니메이터 tick의 스위치 확인 제거 | `disengagedAnimatorDropsTheRemainder` |
+| 스위치를 탭 스레드에서 늦게 내림 | `turningOffTakesEffectWithoutWaitingForTapThread` |
+| 멈춤 통과 제거 | `stalledMainPassesThroughAndResetsOnce` |
+| 확인을 이벤트마다 중복 전송 | `doesNotPingAgainWhileWaiting` |
+| 애니메이터 타이머를 메인 런루프에 | `smoothScrollKeepsFlowingWhileMainIsBlocked` |
+
+- `EventTapThread`만 따로 컴파일해 쟀다: 유휴 3초 동안 CPU 0.0001초.
+- 스크립트 실행에서 `DispatchQueue.main.async`가 메뉴 트래킹·모달 런루프 모드에서도 실행됐다(실제 메뉴를 연 것은 아니다).
+
+### Thread Sanitizer — 이 맥에서 안 된다
+
+`scripts/test.sh --sanitize=thread`는 Apple 서명 실행기에 런타임을 넣지 못한다.
+
+```
+dyld: … libclang_rt.tsan_osx_dynamic.dylib' … not valid for use in process: Sanitizer load violates platform policy
+error: Exited with unexpected signal code 6
+```
+
+직접 만든 실행기로 돌려도 런타임 초기화에서 죽고, `int main(){return 0;}`과 `print("hi")`를 `-sanitize=thread`로 컴파일한 것도 종료 코드 139다(macOS 26.7.3, Apple clang 17.0.0). 스택: `__tsan::InitializePlatform` → `dyld_shared_cache_iterate_text` → `wrap_dispatch_once` → `__tsan::SlotLock`. 그래서 **데이터 경합은 동적으로 검사하지 못했다.** 근거는 Swift 6 언어 모드의 정적 검사(`@unchecked Sendable` 타입은 제외)와 반복 실행뿐이다.
+
+### 설계와 달라진 점
+
+- 설계에 이름이 없던 파일 4개(`EventTapService`, `SystemEventTap`, `EngageSwitch`, `WorkspaceObserver`)를 두었다. `SystemEventTap`을 분리한 것은 실제 탭 없이 설치 정책을 테스트하려는 것이다.
+- 끄기 스위치가 내려가 있으면 워치독 점검도 아무것도 하지 않는다.
+
+### 확인하지 못한 것
+
+- **`SystemEventTap`은 한 번도 실행되지 않았다.** 탭 스레드에서의 탭 생성, 콜백 수신, 해제는 실제 앱으로만 확인된다.
+- 실제 앱에서 메인이 멈췄을 때의 통과, 메뉴를 오래 열어 둔 동안이나 App Nap 상태에서 멈춤 오판이 없는지.
+- CI(풀 Xcode)에서의 테스트 실행.
+
+사람이 확인할 것: 새 빌드를 실행해 ① 휠·옆 버튼 동작 ② 패닉 키 끄고 켜기 ③ 메뉴를 10초 열어 둔 채 휠 — 설정이 계속 적용되는지 ④ 로그에 «메인 스레드 무응답»이 없는지.

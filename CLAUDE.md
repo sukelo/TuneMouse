@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 프로젝트 현황
 
-TuneMouse는 Mac Mouse Fix 류의 macOS 마우스 향상 앱(메뉴바 앱)이다. **Phase 0~8 구현 완료** — `Sources/TuneMouse/`에서 세 축(스크롤 엔진/액션 매핑/앱별 오버라이드)이 모두 동작한다. `SPEC.md`(협의 정리)가 설계 단일 진실 공급원이고, `docs/design/phase-N-*.md`가 단계별 작업/완료 기준 기록이다. 결정/계획을 바꾸면 해당 문서도 갱신한다.
+TuneMouse는 Mac Mouse Fix 류의 macOS 마우스 향상 앱(메뉴바 앱)이다. **Phase 0~9 구현 완료** — `Sources/TuneMouse/`에서 세 축(스크롤 엔진/액션 매핑/앱별 오버라이드)이 모두 동작한다. `SPEC.md`(협의 정리)가 설계 단일 진실 공급원이고, `docs/design/phase-N-*.md`가 단계별 작업/완료 기준 기록이다. 결정/계획을 바꾸면 해당 문서도 갱신한다.
 
 언어는 협의/문서 모두 한국어다. 커밋 메시지도 한국어로 작성한다.
 
@@ -27,7 +27,13 @@ TuneMouse는 Mac Mouse Fix 류의 macOS 마우스 향상 앱(메뉴바 앱)이�
 
 설정 데이터 모델은 **글로벌 기본 + 앱별 override** 구조로 짜여 있다(`Settings/ScrollSettings.swift`, `Actions/ButtonMappingStore.swift`; 나중에 멀티 마우스 프로필도 같은 패턴으로 확장 가능). 저장은 `UserDefaults`(추후 JSON 가져오기/내보내기 예정).
 
-이벤트 처리는 `EventTap/EventTapController.swift`가 CoreGraphics `CGEvent` Tap으로 전역 마우스 이벤트를 가로채고, `Pipeline/EventPipeline.swift`가 스크롤은 `ScrollProcessor`, 버튼은 `ButtonRemapProcessor`로 나눠 가공 후 재전송한다.
+이벤트 처리는 전용 스레드에서 돈다. `EventTap/SystemEventTap.swift`의 CoreGraphics `CGEvent` Tap이 전역 마우스 이벤트를 가로채 `EventTapController`(설치 정책·콜백)에 넘기고, `Pipeline/EventPipeline.swift`가 스크롤은 `ScrollProcessor`, 버튼은 `ButtonRemapProcessor`로 나눠 가공 후 재전송한다. 메인(UI)은 `EventTapService`를 통해서만 여기에 닿는다.
+
+### 스레드 규칙 (위반 금지)
+
+- 탭 포트·파이프라인(엔진/애니메이터/버튼 소비 상태)·`AppContextProvider`는 **탭 스레드에서만** 읽고 쓴다. 자료마다 잠금을 두지 말고, `EventTapService`가 값 스냅샷(`Sendable`)을 탭 스레드로 보낸다.
+- **메인은 탭 스레드를 동기로 기다리지 않는다**(`performAndWait`·세마포어 대기 금지 — 한쪽이 멈추면 둘 다 멈춘다). 탭 스레드 → 메인은 `DispatchQueue.main.async` 보고만 한다.
+- `@unchecked Sendable`은 스레드 격리를 책임지는 타입에만 쓰고 이유를 주석으로 남긴다.
 
 ## 변경 불가 제약 (위반 금지)
 
@@ -42,14 +48,15 @@ TuneMouse는 Mac Mouse Fix 류의 macOS 마우스 향상 앱(메뉴바 앱)이�
 이 앱은 전역 입력 핫패스에 있다. 아래는 "사용자 맥의 마우스를 먹통으로 만들지 않는다"는 약속이며, 기능 추가보다 우선한다.
 
 - 이벤트 탭이 느리면 macOS가 자동 비활성화 → **재활성화 로직** 필요. 단 **무조건 즉시 재활성화 금지** — 콜백이 지속적으로 느리면 "멈춤 → 해제 → 재설치 → 멈춤"이 반복되어 시스템 전체 마우스가 얼어붙는다. 반복 시 포기하고 꺼진 채로 두는 백오프가 있다(`EventTapController.recentTimeouts`).
-- **패닉 키**(전역 토글 단축키 ⌃⌥⌘M) + 메뉴바 토글로 언제든 전체 기능을 즉시 끌 수 있어야 한다. "끔"은 잔여 상태까지 즉시 중단을 뜻한다 — 처리기에 상태(소비한 버튼/잔차/타이머/애니메이터)를 새로 두면 `EventPipeline.reset()`에 반드시 연결할 것(사용자가 끔·과부하 포기·종료가 모두 `EventTapController.uninstall()`에서 이것을 부른다).
+- **패닉 키**(전역 토글 단축키 ⌃⌥⌘M) + 메뉴바 토글로 언제든 전체 기능을 즉시 끌 수 있어야 한다. "끔"은 잔여 상태까지 즉시 중단을 뜻한다 — 처리기에 상태(소비한 버튼/잔차/타이머/애니메이터)를 새로 두면 `EventPipeline.reset()`에 반드시 연결할 것(사용자가 끔·과부하 포기는 `EventTapController.removeTap()`에서, 메인 멈춤은 콜백에서 이것을 부른다). 끄기는 잠금 플래그(`EngageSwitch`)를 먼저 내리므로, 타이머처럼 콜백 밖에서 출력하는 것은 이 플래그도 봐야 한다. 종료는 플래그만 내리고 탭 정리는 OS에 맡긴다.
+- **메인이 멈추면 손을 뗀다** — 메인이 5초 넘게 응답하지 않으면(`MainThreadMonitor`) 패닉 키·메뉴바가 죽어 있으므로 모든 이벤트를 원본대로 통과시키고, 응답이 돌아오면 재개한다.
 - **좌/우 클릭(버튼 0·1)은 절대 소비하지 않는다.** 소비되면 사용자가 우리 메뉴바조차 누를 수 없어 복구 수단이 사라진다. 이벤트 마스크에서 제외 + `ButtonRemapProcessor.minRemappableButton` 하드 가드, 이중으로 막혀 있다.
 - **핫패스에서 비싼 조회 금지.** 커서-앱 조회는 WindowServer 동기 IPC다. `resolved(forBundleID:)`(스크롤)와 `ButtonMappings.mapping`(버튼)이 `bundleID`를 `@autoclosure`로 받아 `perApp`이 비면 평가하지 않으므로, 오버라이드가 없으면 조회 자체가 일어나지 않는다. 이 구조를 깨지 말 것.
 - 메뉴바 표시는 사용자의 의사(`isEnabled`)가 아니라 **탭 실동작 여부**(`isTapActive`)를 따른다. 동작하지 않는데 켜졌다고 표시하지 않는다.
 
 ## 구현 순서 (전 단계 완료)
 
-Phase 0(셋업: 실행되는 메뉴바 골격 + 권한 플로우 + 빌드 스크립트) → Phase 1(이벤트 탭 인프라) → Phase 2(스크롤 방향/속도) → Phase 3(버튼 리매핑) → Phase 4(부드러운 스크롤) → Phase 5(앱별 스크롤 오버라이드) → Phase 6(앱별 개별값 편집 UI) → Phase 7(스크롤 오버라이드 판단 기준을 frontmost → 커서 아래 앱으로 수정) → Phase 8(스크롤 엔진 일원화 + 버튼 규칙 정리 + 테스트). 기능 우선순위는 버튼 리매핑이 1순위였지만, **탭 동작을 빠르게 검증하기 위해 스크롤 방향/속도(Phase 2)를 먼저** 구현하는 순서를 택했다. 각 단계 세부는 `docs/design/phase-N-*.md` 참고. 다음 단계를 시작할 때는 이 목록에 이어서 Phase 9부터 문서를 추가한다.
+Phase 0(셋업: 실행되는 메뉴바 골격 + 권한 플로우 + 빌드 스크립트) → Phase 1(이벤트 탭 인프라) → Phase 2(스크롤 방향/속도) → Phase 3(버튼 리매핑) → Phase 4(부드러운 스크롤) → Phase 5(앱별 스크롤 오버라이드) → Phase 6(앱별 개별값 편집 UI) → Phase 7(스크롤 오버라이드 판단 기준을 frontmost → 커서 아래 앱으로 수정) → Phase 8(스크롤 엔진 일원화 + 버튼 규칙 정리 + 테스트) → Phase 9(이벤트 탭 전용 스레드). 기능 우선순위는 버튼 리매핑이 1순위였지만, **탭 동작을 빠르게 검증하기 위해 스크롤 방향/속도(Phase 2)를 먼저** 구현하는 순서를 택했다. 각 단계 세부는 `docs/design/phase-N-*.md` 참고. 다음 단계를 시작할 때는 이 목록에 이어서 Phase 10부터 문서를 추가한다.
 
 ## 라이선스
 

@@ -1,14 +1,12 @@
 import AppKit
 import QuartzCore
 
-/// 앱 컨텍스트 제공자.
-/// - `currentBundleID`: **포커스(frontmost) 앱** — 앱 전환 알림으로만 갱신(버튼 등에 사용).
+/// 앱 컨텍스트 제공자. **탭 스레드 전용** — 워크스페이스 알림은 `WorkspaceObserver`가 메인에서 받아 넘긴다.
+/// - `currentBundleID`: **포커스(frontmost) 앱** — 앱 전환 때만 갱신(버튼에 사용).
 /// - `bundleID(atScreenPoint:)`: **커서 아래 창의 앱** — 스크롤은 커서 기준으로 라우팅되므로
 ///   스크롤 오버라이드는 이쪽을 써야 포커스와 무관하게 일관 적용된다(Phase 7).
-///
-/// 갱신/읽기 모두 메인(워크스페이스 알림 + 이벤트 콜백은 메인 런루프) — 단일 스레드 접근.
-final class AppContextProvider: NSObject {
-    private(set) var currentBundleID: String?
+final class AppContextProvider {
+    var currentBundleID: String?
 
     /// 자기 자신 창은 hit-test에서 제외(설정창/오버레이).
     private let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -22,32 +20,9 @@ final class AppContextProvider: NSObject {
     private static let cacheTTL: CFTimeInterval = 0.2
     private static let pointEpsilon: CGFloat = 2.0
 
-    override init() {
-        super.init()
-        currentBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self,
-            selector: #selector(appActivated(_:)),
-            name: NSWorkspace.didActivateApplicationNotification,
-            object: nil
-        )
-        // PID는 재사용된다 — 종료된 앱의 캐시를 지우지 않으면 새 앱이 남의 오버라이드를 물려받는다.
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self,
-            selector: #selector(appTerminated(_:)),
-            name: NSWorkspace.didTerminateApplicationNotification,
-            object: nil
-        )
-    }
-
-    @objc private func appActivated(_ note: Notification) {
-        let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        currentBundleID = app?.bundleIdentifier ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-    }
-
-    @objc private func appTerminated(_ note: Notification) {
-        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-        pidBundleCache.removeValue(forKey: app.processIdentifier)
+    /// PID는 재사용된다 — 종료된 앱의 캐시를 지우지 않으면 새 앱이 남의 오버라이드를 물려받는다.
+    func appTerminated(pid: pid_t) {
+        pidBundleCache.removeValue(forKey: pid)
         cursorCache = nil // 종료된 앱을 가리키고 있었을 수 있다
     }
 
@@ -90,9 +65,5 @@ final class AppContextProvider: NSObject {
         guard let bid = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { return nil }
         pidBundleCache[pid] = bid
         return bid
-    }
-
-    deinit {
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 }

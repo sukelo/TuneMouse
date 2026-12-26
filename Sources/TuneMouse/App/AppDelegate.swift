@@ -9,22 +9,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusController: StatusItemController?
     private var settingsWindow: SettingsWindowController?
 
-    // 파이프라인 구성요소
-    private let contextProvider = AppContextProvider()
-    private let logsEvents = UserDefaults.standard.bool(forKey: "debugEventLogging")
-    private lazy var buttonRemap = ButtonRemapProcessor(logsEvents: logsEvents)
-    private lazy var scrollProcessor = ScrollProcessor(logsEvents: logsEvents)
-    private lazy var tapController: EventTapController = {
-        Log.tap.notice("파이프라인 구성 (debug=\(self.logsEvents, privacy: .public))")
-        let pipeline = EventPipeline(
-            scroll: scrollProcessor,
-            buttons: buttonRemap,
-            appUnderCursor: { [contextProvider] in contextProvider.bundleID(atScreenPoint: $0) },
-            frontmostApp: { [contextProvider] in contextProvider.currentBundleID }
-        )
-        return EventTapController(processor: pipeline)
-    }()
-
+    private lazy var tapService = EventTapService(
+        logsEvents: UserDefaults.standard.bool(forKey: "debugEventLogging"),
+        onStatus: { [weak self] status in self?.appState.setTapActive(status == .installed) }
+    )
+    private var workspaceObserver: WorkspaceObserver?
     private var panicHotKey: PanicHotKey?
     private var cancellables = Set<AnyCancellable>()
 
@@ -44,22 +33,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Log.permission.notice("접근성 권한 미허용 — 시작 시 권한 요청")
         }
 
+        // 앱 전환·종료를 탭 스레드의 앱 컨텍스트에 전달
+        workspaceObserver = WorkspaceObserver(
+            onActivate: { [tapService] in tapService.frontmostAppChanged($0) },
+            onTerminate: { [tapService] in tapService.appTerminated(pid: $0) }
+        )
+
         // 탭은 (기능 활성화 && 접근성 권한)일 때만 설치한다.
         // DispatchQueue.main: 메뉴 트래킹 등 비기본 런루프 모드에서도 지연 없이 전달.
         Publishers.CombineLatest(appState.$isEnabled, appState.$hasAccessibility)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] enabled, hasAccessibility in
                 Log.tap.notice("상태 갱신: enabled=\(enabled, privacy: .public) hasAX=\(hasAccessibility, privacy: .public)")
-                let active = enabled && hasAccessibility
-                self?.tapController.setEnabled(active)
-                self?.appState.setTapActive(self?.tapController.isInstalled ?? false)
+                self?.tapService.setEnabled(enabled && hasAccessibility)
             }
             .store(in: &cancellables)
-
-        // 과부하로 탭을 포기하면 상태에 반영(메뉴바가 켜짐으로 거짓 표시되지 않게)
-        tapController.onOverload = { [weak self] in
-            self?.appState.setTapActive(false)
-        }
 
         // 패닉 키: 전역 단축키로 기능 즉시 on/off
         let hotKey = PanicHotKey(onTrigger: { [weak self] in
@@ -75,42 +63,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.watchdogTick() }
             .store(in: &cancellables)
 
-        // 스크롤 설정 → 처리기에 라이브 반영
+        // 스크롤 설정 → 탭 스레드에 라이브 반영
         scrollSettings.$settings
-            .sink { [weak self] settings in self?.scrollProcessor.settings = settings }
+            .sink { [weak self] settings in self?.tapService.update(settings) }
             .store(in: &cancellables)
 
-        // 버튼 매핑 → 처리기에 라이브 반영
+        // 버튼 매핑 → 탭 스레드에 라이브 반영
         buttonMappings.$mappings
-            .sink { [weak self] mappings in self?.buttonRemap.mappings = mappings }
+            .sink { [weak self] mappings in self?.tapService.update(mappings) }
             .store(in: &cancellables)
 
         // 버튼 녹화 중에는 리매핑이 이벤트를 삼키지 않게 일시 중단 — 재지정을 가능하게.
         appState.$isCapturingButton
-            .sink { [weak self] capturing in self?.buttonRemap.isSuspended = capturing }
+            .sink { [weak self] capturing in self?.tapService.setCapturingButton(capturing) }
             .store(in: &cancellables)
     }
 
     /// 주기적 건강 점검. refreshAccessibility가 권한 변화를 @Published로 알리면
-    /// 위 CombineLatest가 설치/해제를 처리한다. 탭이 켜져 있어야 하는데 죽었으면 복구.
-    ///
-    /// 설치 자체가 실패한 경우(권한 허용 직후 TCC 전파 지연 등)도 여기서 재시도한다.
+    /// 위 CombineLatest가 설치/해제를 처리한다. 탭 자체의 점검·재설치는 탭 스레드가 한다 —
     /// 재시도가 없으면 앱이 재실행 전까지 조용히 무동작 상태로 남는다.
     private func watchdogTick() {
         appState.refreshAccessibility()
         if appState.isEnabled && appState.hasAccessibility {
-            if tapController.isInstalled {
-                tapController.ensureEnabledIfInstalled()
-            } else if !tapController.isDisabledByOverload, tapController.install() {
-                Log.tap.notice("워치독: 탭 미설치 감지 → 재설치 성공")
-            }
+            tapService.check()
         }
-        appState.setTapActive(tapController.isInstalled)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         panicHotKey?.unregister()
-        tapController.uninstall()
+        tapService.shutdown()
     }
 
     private func openSettings() {

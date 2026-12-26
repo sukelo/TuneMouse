@@ -41,7 +41,7 @@ TuneMouse는 **접근성(Accessibility) 권한**을 요구합니다. 이 권한�
 
 **설정 저장** — 로컬 `UserDefaults`(`com.tunemouse.TuneMouse`)에만 저장됩니다.
 
-권한을 주기 전에 직접 확인하고 싶다면 이벤트 탭 구독 목록은 `Sources/TuneMouse/EventTap/EventTapController.swift`, 통과 규칙은 `EventClassifier.swift`를 보면 됩니다.
+권한을 주기 전에 직접 확인하고 싶다면 이벤트 탭 구독 목록은 `Sources/TuneMouse/EventTap/SystemEventTap.swift`, 통과 규칙은 `EventClassifier.swift`를 보면 됩니다.
 
 ## 안전장치
 
@@ -49,6 +49,7 @@ TuneMouse는 **접근성(Accessibility) 권한**을 요구합니다. 이 권한�
 
 - **패닉 키 `⌃⌥⌘M`** — 어디서든 전체 기능 즉시 on/off. (실수로 눌러 "앱이 죽은 것 같다"면 이걸 다시 누르세요.)
 - **메뉴바 토글** — 끄면 이벤트 탭을 완전히 해제해 오버헤드가 0이 됩니다.
+- **앱이 멈추면 원래 동작으로** — 앱 화면 쪽이 몇 초 넘게 응답하지 않으면(패닉 키도 못 쓰는 상태) 스크롤과 버튼을 가공하지 않고 원래대로 넘기고, 응답이 돌아오면 다시 적용합니다.
 - **자동 복구** — macOS가 느린 탭을 비활성화하면 재활성화합니다. 단 짧은 시간에 반복되면 **포기하고 꺼진 상태로 둡니다** (멈춤↔재설치 반복 방지).
 - **정직한 아이콘** — 메뉴바 아이콘은 사용자가 켰는지가 아니라 **탭이 실제로 동작 중인지**를 표시합니다.
 
