@@ -12,7 +12,7 @@ TuneMouse는 Mac Mouse Fix 류의 macOS 마우스 향상 앱(메뉴바 앱)이�
 
 - Swift 6 + SwiftUI(설정창) + AppKit(`NSStatusItem` 메뉴바). 빌드는 **SwiftPM** (`Package.swift`, `executableTarget`, `.macOS(.v14)`). 타깃 arm64.
 - **중요**: **풀 Xcode 없이 CommandLineTools만으로 빌드되어야 한다**(개발 환경 제약). `xcodebuild`/Xcode 프로젝트 워크플로우를 가정하지 말 것. 빌드 검증은 `swift build`.
-- 테스트는 `scripts/test.sh`(swift-testing). CommandLineTools에서는 맨 `swift test`가 `Testing` 모듈을 못 찾는다. 테스트는 이벤트를 **post하지 않는다** — 처리기의 출력 클로저에 기록용 클로저를 넣는다. **테스트는 로컬에서만 돌린다(사용자 결정)** — CI는 빌드만 확인하므로 커밋하기 전에 직접 돌린다.
+- 테스트는 `scripts/test.sh`(swift-testing). CommandLineTools에서는 맨 `swift test`가 `Testing` 모듈을 못 찾는다. 테스트는 이벤트를 **post하지 않는다** — 처리기의 출력 클로저에 기록용 클로저를 넣는다. **CI/CD는 쓰지 않는다(사용자 결정)** — 빌드와 테스트는 로컬에서 하므로 커밋하기 전에 직접 돌린다.
 - 실행 파일은 SwiftPM 산출물을 `.app` 번들 구조(`TuneMouse.app/Contents/{MacOS,Resources}` + 주입된 Info.plist)로 수동 조립해야 동작한다. SwiftPM은 GUI 앱 번들을 자동 생성하지 않는다.
 - 개발 루프: `scripts/build.sh`(빌드+번들 조립+self-signed 서명) → `scripts/run.sh`(기존 인스턴스 종료 후 `.app` 실행). 이 두 스크립트는 로컬 개발 도구이므로 직접 작성/수정해도 된다.
 
