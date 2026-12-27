@@ -58,6 +58,17 @@ enum ActionType: Codable, Equatable {
     case keystroke(KeyCombo)
 }
 
+extension ActionType {
+    /// 목록에 보이는 이름: 프리셋이면 그 이름, 아니면 키 조합.
+    var displayString: String {
+        // `switch`로 둔다 — 동작 종류를 더하면 컴파일러가 여기를 알려 준다.
+        switch self {
+        case .keystroke(let combo):
+            return ActionPreset.allCases.first { $0.keyCombo == combo }?.label ?? combo.displayString
+        }
+    }
+}
+
 /// 흔한 동작 프리셋 — 전부 키스트로크로 환원된다.
 enum ActionPreset: String, CaseIterable, Identifiable {
     case back, forward, missionControl, appExpose, spaceLeft, spaceRight

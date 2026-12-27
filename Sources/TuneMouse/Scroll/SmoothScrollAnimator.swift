@@ -70,6 +70,7 @@ final class SmoothScrollAnimator: NSObject {
         if abs(move) < 1 { move = remaining > 0 ? 1 : -1 } // 꼬리 구간 최소 1px 보장
         let stepInt = move.rounded(.towardZero)
         remaining -= stepInt
-        return Int32(stepInt)
+        // 거리가 말도 안 되게 쌓여도 변환이 트랩(크래시)하지 않게 끝값으로 자른다.
+        return Int32(max(Double(Int32.min), min(Double(Int32.max), stepInt)))
     }
 }

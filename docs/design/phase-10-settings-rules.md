@@ -1,6 +1,6 @@
 # Phase 10 — 설정 저장·앱별 규칙을 한 곳으로
 
-상태: 구현 대기
+상태: 검토 대기
 
 > 목표: 기능을 더할 때 ① 저장된 설정을 잃지 않고 ② 고칠 곳이 적고 ③ 빠뜨리면 테스트나 컴파일러가 알려 주게 한다.
 > 관련: [SPEC.md](../../SPEC.md), 이전: [phase-9-tap-thread.md](phase-9-tap-thread.md), 앱별 스크롤 결정: [phase-5](phase-5-app-scroll-override.md)·[phase-6](phase-6-app-scroll-editor.md)
@@ -169,11 +169,11 @@ struct ScrollSettings {
 
 ## 완료 기준
 
-- [ ] `swift build -c debug`·`-c release` 경고 0, `scripts/test.sh` 전부 통과
-- [ ] `scripts/build.sh`가 이 worktree에서 번들을 만든다(실행은 하지 않는다)
-- [ ] 화면과 메뉴바에 앱별 규칙을 직접 바꾸는 코드가 없다(`rg 'perApp\[|offApps\.' Sources`가 모델 파일만 가리킨다)
-- [ ] 숫자 범위와 기본값이 `ScrollConfig` 선언 한 곳에만 있다
-- [ ] «결과»를 채우고 상태를 `검토 대기`로 바꿔 커밋
+- [x] `swift build -c debug`·`-c release` 경고 0, `scripts/test.sh` 전부 통과
+- [x] `scripts/build.sh`가 이 worktree에서 번들을 만든다(실행은 하지 않는다)
+- [x] 화면과 메뉴바에 앱별 규칙을 직접 바꾸는 코드가 없다(`rg 'perApp\[|offApps\.' Sources`가 모델 파일만 가리킨다)
+- [x] 숫자 범위와 기본값이 `ScrollConfig` 선언 한 곳에만 있다
+- [x] «결과»를 채우고 상태를 `검토 대기`로 바꿔 커밋
 
 ## CI 변경안
 
@@ -181,4 +181,87 @@ Phase 8 문서의 «CI 변경안»(테스트 단계 추가)이 아직 적용되�
 
 ## 결과
 
-(구현 뒤에 채운다: 바꾼 것 / 검증 / 망가뜨려 본 표 / 설계와 달라진 점 / 알아 둘 것 / 확인하지 못한 것)
+### 바꾼 것
+
+| 파일 | 내용 |
+|---|---|
+| `Support/SettingsStorage` | 읽기 규칙 셋(`Readable`, `read`, `UnreadableValues`), 백업, `UserDefaults` 인자 |
+| `Settings/ScrollSettings` | `Limits` 한 벌, `offApps`, 앱별 규칙 메서드, 옛 `passthrough` 옮기기. `sanitize` 삭제 |
+| `Actions/ButtonMappingStore`, `ButtonTrigger` | 항목 단위 읽기, `remove`·`isEmpty`, `private(set)`. `MouseButtonNames` 이동 |
+| `Actions/ActionTypes` | `ActionType.displayString` |
+| `Scroll/*` | `changesScroll` 삭제(결과가 같으면 통과), 끈 앱은 통과, 애니메이터 변환 |
+| `Settings/InputRecorder` (새 파일) | 녹화기 셋을 하나로 |
+| `Settings/*View`, `RunningApps`, `MenuBar` | 모델 메서드만 사용, `AppPicker` |
+| `Permissions`, `SettingsWindowController` | `request()`, 열 때마다 다시 읽기, 1.5초 타이머 삭제 |
+
+`CLAUDE.md`·`SPEC.md`·`README.md`를 갱신했다. 테스트는 53개 → 71개.
+
+### 검증
+
+- 빈 빌드 폴더에서 `swift build -c debug`·`-c release`: 경고 0.
+- `scripts/test.sh`: 71개 통과, 경고 0. 20회 반복 실패 0.
+- `scripts/build.sh`: 이 worktree에 번들 생성, `TuneMouse Dev`로 서명. 실행하지 않았다.
+- `rg 'perApp\[|offApps\.' Sources`는 모델 파일 2개만, 숫자 범위는 `ScrollConfig.Limits`에만 나온다.
+- 화면: 실제 소스로 별도 프로그램을 만들어 두 설정 섹션을 화면 밖 창에 띄우고 접근성 API로 눌렀다. 입력은 그 프로그램 안에만 보냈고 앱 설정 도메인은 건드리지 않았다.
+
+| 누른 것 | 결과 |
+|---|---|
+| 끈 앱의 편집기 펼치기 | 편집기 비활성, 설정 복사본이 생기지 않는다 |
+| 끄기 → 풀기 (따로 설정한 앱) | 자기 설정(속도 2.0)이 남는다 |
+| 풀기 (끄기만 한 앱) | 목록에서 사라진다 |
+| 버튼 녹화 → 옆 버튼 | 녹화 중 리매핑 중단·«매핑 추가» 비활성, 잡으면 해제 |
+| 녹화 다시 눌러 취소, 단축키 Esc | 전에 잡은 값이 남는다 |
+| ⌘W로 매핑 추가, 휴지통 | 목록에 «⌘W», 그 범위만 삭제, 빈 앱 없음 |
+
+### 망가뜨려 본 표
+
+하나씩 망가뜨려 테스트를 돌리고 원복했다.
+
+| 망가뜨린 것 | 실패한 테스트 |
+|---|---|
+| 스크롤 옵션을 프로퍼티만 추가 | `everyKeySurvivesSaving` |
+| 옵션 + 표본 추가, 읽기 한 줄 빠뜨림 | `everyKeySurvivesSaving` |
+| 읽기 한 줄 삭제(`smoothness`) | `everyKeySurvivesSaving`, `numbersAreClampedToSliderRange` |
+| 요약에서 «부드럽게» 삭제 | `everyToggleShowsInSummary` |
+| 요약의 «원래 스크롤»을 «기본과 동일»로 | `summaryComparesWithGlobal` |
+| 새 항목을 필수로(`modifiers`를 `decode`) | `olderSavesStayReadable` |
+| 깨진 modifier를 0으로(`read` 사용) | `unreadableMappingIsDroppedAlone` |
+| 못 읽는 값을 버리지 않고 throw | `unreadable…` 3개, `everyToggleShowsInSummary` |
+| 백업 저장 삭제 | `unreadable…` 3개, `brokenSave…` |
+| 숫자 범위 자르기 삭제 | `numbersAreClampedToSliderRange` |
+| 끈 앱만 있으면 조회 안 함 | `appLookupOnlyWhenRulesExist`, `turningBackOnFollowsCurrentGlobal` |
+| 규칙이 없어도 조회 | `appLookupOnlyWhenRulesExist`, `noAppLookupWithoutOverrides` |
+| 끄면 글로벌 복사본 생성 | `turningBackOnFollowsCurrentGlobal`, `addAppCopies…` |
+| `addApp`이 덮어씀 / `removeApp`이 끔을 남김 | `addAppCopiesGlobalOnceAndRemoveClearsBoth` |
+| 옛 `passthrough`를 안 옮김 / 복사본을 안 버림 | `oldPassthroughMovesToOffApps` |
+| 빈 앱을 남김 | `removeStaysWithinScopeAndDropsEmptyApps`, `unreadableAppMapping…` |
+| 바꿀 것이 없어도 `rewrite` | `nothingToChangePassesEvenWithLeftoverRemainder` |
+| 동작 이름이 항상 키 조합 | `actionNamesShowPresetOrKeys` |
+| 애니메이터 변환 원복 | 테스트 프로세스 크래시(`Int32` 변환 트랩) |
+| 녹화기의 창 닫힘 구독 삭제 | `recordingStopsWhenTheWindowGoesAway` |
+
+### 설계와 달라진 점
+
+- **못 읽는 modifier는 0으로 채우지 않고 그 매핑을 버린다.** 0으로 채우면 ⇧+버튼 매핑이 일반 버튼 매핑으로 바뀌어 원래 것을 가린다. 키가 없는 것은 기본값 0이다.
+- 앱별 매핑은 `[String: Readable<[Readable<ButtonMapping>]>]`, 끈 앱은 `[Readable<String>]`로 읽는다. 설계의 형태로는 앱 하나의 값이 틀리면 앱별 매핑 전부가 사라진다.
+- 동작 종류를 «프리셋»으로 바꾸면 단축키 녹화를 멈춘다. 캡처 버튼이 사라진 채 녹화가 남으면 «매핑 추가»가 이유 없이 비활성이고 키 입력이 삼켜진다.
+- `ScrollEngine.fraction`의 0~1 자르기를 지웠다(부드러움 범위의 두 번째 사본).
+- 옛 이름 `passthrough`는 옛 저장본을 읽는 자리(`ScrollSettings`의 `LegacyKeys`)와 그 테스트에만 남는다.
+- `ButtonMappings`에 `init()`·`init(global:perApp:)`를 두었다(`private(set)`이라 읽기와 테스트가 쓴다).
+- 모든 키 보존 검사는 저장 키 대신 `Mirror`의 프로퍼티를 비교한다. 값이 없는 옵셔널 항목도 잡는다.
+- 테스트의 임시 suite는 임시 폴더의 절대 경로를 이름으로 쓴다. 이름만 주면 지운 뒤에도 `~/Library/Preferences`에 빈 plist가 남았다.
+
+### 알아 둘 것
+
+- 이전 빌드로 돌아가면 끈 앱이 다시 가공되고, 거기서 설정을 바꾸면 끈 목록이 사라진다(코드로 확인, 실행해 보지 않음).
+- 예전에 끄기만 했더라도 그 뒤 글로벌을 바꾼 앱은 «따로 설정한 끈 앱»으로 남는다(구분할 값이 없다). 다시 켜서 옛 값이 나오면 휴지통으로 지운다.
+- 설정창에서 끄기만 한 앱의 토글을 풀면 그 행이 바로 사라진다(남은 규칙이 없으므로).
+- 백업은 키마다 하나라 나중의 실패가 앞의 백업을 덮어쓴다. 못 읽는 값이 있는 저장본은 설정을 바꾸기 전까지 실행할 때마다 다시 백업·로그한다.
+- 손으로 고쳐 슬라이더 범위를 벗어난 숫자는 이제 그 범위로 잘린다(속도 8 → 5).
+
+### 확인하지 못한 것
+
+- 실제 앱 실행(사용 중인 앱이 있어 금지). 메뉴바의 «이 앱에서 스크롤 끄기», 설정창을 다시 열 때 권한·로그인 항목 갱신, 권한 허용 뒤 3초 안 반영은 코드로만 확인했다.
+- CI(풀 Xcode)에서의 테스트 실행.
+
+사람이 확인할 것: 새 빌드를 실행해 ① 기존 설정(앱별 끔 포함)이 그대로인지 ② 메뉴바에서 끄고 켜기 ③ 옆 버튼 녹화와 단축키 녹화.

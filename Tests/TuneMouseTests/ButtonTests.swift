@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Testing
 @testable import TuneMouse
 
@@ -58,10 +58,10 @@ import Testing
 
     @Test func lookupOrder() {
         let shift = CGEventFlags.maskShift.rawValue
-        var mappings = ButtonMappings()
-        mappings.global = [mapping(3, .back), mapping(3, .forward, modifiers: shift)]
-        mappings.perApp = ["a": [mapping(3, .spaceLeft)],
-                           "b": [mapping(3, .spaceRight, modifiers: shift)]]
+        let mappings = ButtonMappings(
+            global: [mapping(3, .back), mapping(3, .forward, modifiers: shift)],
+            perApp: ["a": [mapping(3, .spaceLeft)],
+                     "b": [mapping(3, .spaceRight, modifiers: shift)]])
         func action(_ app: String?, _ modifiers: UInt64) -> ActionType? {
             mappings.mapping(button: 3, modifiers: modifiers, bundleID: app)?.action
         }
@@ -84,9 +84,44 @@ import Testing
             .process(type: .otherMouseDown, event: buttonEvent(.otherMouseDown, 3), bundleID: app())
         #expect(lookups == 0)
 
-        mappings.perApp["a"] = [mapping(4, .back)]
+        mappings.add(mapping(4, .back), bundleID: "a")
         _ = mappings.mapping(button: 3, modifiers: 0, bundleID: app())
         #expect(lookups == 1)
+    }
+
+    @Test func removeStaysWithinScopeAndDropsEmptyApps() {
+        var mappings = ButtonMappings()
+        let global = mapping(3, .back), app = mapping(3, .forward)
+        mappings.add(global, bundleID: nil)
+        mappings.add(app, bundleID: "safari")
+
+        mappings.remove(app.id, bundleID: nil) // 다른 범위의 id는 지우지 않는다
+        #expect(mappings.global.count == 1)
+        #expect(mappings.perApp.count == 1)
+
+        mappings.remove(app.id, bundleID: "safari")
+        #expect(mappings.perApp.isEmpty)
+        #expect(!mappings.isEmpty)
+        mappings.remove(global.id, bundleID: nil)
+        #expect(mappings.isEmpty)
+    }
+
+    @Test func actionNamesShowPresetOrKeys() {
+        #expect(ActionPreset.back.action.displayString == ActionPreset.back.label)
+        let commandW = ActionType.keystroke(KeyCombo(keyCode: 13, modifiers: .maskCommand))
+        #expect(commandW.displayString == "⌘W")
+    }
+
+    /// 녹화가 남으면 모니터가 그 뒤의 키 입력을 모두 삼킨다.
+    @Test(arguments: [NSWindow.willCloseNotification, NSWindow.didResignKeyNotification])
+    func recordingStopsWhenTheWindowGoesAway(notification: Notification.Name) {
+        let shortcut = InputRecorder<KeyCombo>.shortcut()
+        shortcut.value = ActionPreset.back.keyCombo
+        shortcut.start()
+        #expect(shortcut.isRecording)
+        NotificationCenter.default.post(name: notification, object: nil)
+        #expect(!shortcut.isRecording)
+        #expect(shortcut.value == ActionPreset.back.keyCombo) // 취소는 전의 값을 남긴다
     }
 
     // MARK: 소비

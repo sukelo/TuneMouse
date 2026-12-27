@@ -21,8 +21,14 @@ enum AccessibilityPermission {
         return AXIsProcessTrustedWithOptions(options)
     }
 
+    /// 사용자가 권한 열기를 눌렀을 때: 시스템 프롬프트 + 손쉬운 사용 설정.
+    static func request() {
+        promptIfNeeded()
+        openSystemSettings()
+    }
+
     /// 시스템 설정의 손쉬운 사용 항목을 연다.
-    static func openSystemSettings() {
+    private static func openSystemSettings() {
         if let url = URL(string: settingsURL) {
             NSWorkspace.shared.open(url)
         }

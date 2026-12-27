@@ -8,18 +8,42 @@ struct ButtonMapping: Codable, Equatable, Identifiable {
 }
 
 /// 글로벌 + 앱별 오버라이드 구조. 앱별 매핑은 **지정한 버튼만** 글로벌을 덮어쓴다.
+/// 매핑은 **여기 메서드로만** 바꾼다. 매핑이 없는 앱은 남기지 않는다.
 struct ButtonMappings: Codable, Equatable, DefaultInitializable {
-    var global: [ButtonMapping] = []
-    var perApp: [String: [ButtonMapping]] = [:]
+    private(set) var global: [ButtonMapping] = []
+    private(set) var perApp: [String: [ButtonMapping]] = [:]
+
+    init() {}
+
+    /// 저장본 읽기가 쓰는 생성자(테스트도 쓴다). 겹친 트리거는 그대로 두고(예전 저장본) 빈 앱은 버린다.
+    init(global: [ButtonMapping], perApp: [String: [ButtonMapping]] = [:]) {
+        setList(global, bundleID: nil)
+        for (bundleID, list) in perApp { setList(list, bundleID: bundleID) }
+    }
 
     /// 매핑 추가(`bundleID` nil = 글로벌). 같은 범위에 같은 트리거가 있으면 교체한다.
     mutating func add(_ mapping: ButtonMapping, bundleID: String?) {
-        var list = bundleID.map { perApp[$0] ?? [] } ?? global
+        var list = list(bundleID)
         let index = list.firstIndex { $0.trigger == mapping.trigger } ?? list.endIndex
         list.removeAll { $0.trigger == mapping.trigger }
         list.insert(mapping, at: index) // index 앞에는 같은 트리거가 없어 범위를 벗어나지 않는다
+        setList(list, bundleID: bundleID)
+    }
+
+    /// 그 범위(`bundleID` nil = 글로벌)에서만 지운다.
+    mutating func remove(_ id: ButtonMapping.ID, bundleID: String?) {
+        setList(list(bundleID).filter { $0.id != id }, bundleID: bundleID)
+    }
+
+    var isEmpty: Bool { global.isEmpty && perApp.isEmpty }
+
+    private func list(_ bundleID: String?) -> [ButtonMapping] {
+        bundleID.map { perApp[$0] ?? [] } ?? global
+    }
+
+    private mutating func setList(_ list: [ButtonMapping], bundleID: String?) {
         if let bundleID {
-            perApp[bundleID] = list
+            perApp[bundleID] = list.isEmpty ? nil : list
         } else {
             global = list
         }
@@ -42,6 +66,27 @@ struct ButtonMappings: Codable, Equatable, DefaultInitializable {
     private static func match(_ list: [ButtonMapping], button: Int64, modifiers: UInt64) -> ButtonMapping? {
         list.last { $0.trigger == ButtonTrigger(button: button, modifiers: modifiers) }
             ?? list.last { $0.trigger == ButtonTrigger(button: button) }
+    }
+}
+
+extension ButtonMappings {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var savedGlobal: [Readable<ButtonMapping>] = []
+        var savedApps: [String: Readable<[Readable<ButtonMapping>]>] = [:]
+        try c.read(.global, into: &savedGlobal)
+        try c.read(.perApp, into: &savedApps)
+        self.init(global: savedGlobal.compactMap(\.value),
+                  perApp: savedApps.compactMapValues { $0.value?.compactMap(\.value) })
+    }
+}
+
+extension ButtonMapping {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(trigger: try c.decode(ButtonTrigger.self, forKey: .trigger),
+                  action: try c.decode(ActionType.self, forKey: .action))
+        try c.read(.id, into: &id)
     }
 }
 

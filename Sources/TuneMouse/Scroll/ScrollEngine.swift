@@ -16,10 +16,8 @@ struct ScrollEngine {
     private var residualVertical = 0.0
     private var residualHorizontal = 0.0
 
-    mutating func process(_ delta: ScrollDelta, config: ScrollConfig) -> ScrollOutput {
-        guard !config.passthrough, Self.changesScroll(config) else { return .passThrough }
-
-        var delta = delta
+    mutating func process(_ input: ScrollDelta, config: ScrollConfig) -> ScrollOutput {
+        var delta = input
         if config.invertVertical { delta.vertical.negate() }
         if config.invertHorizontal { delta.horizontal.negate() }
 
@@ -31,17 +29,13 @@ struct ScrollEngine {
 
         Self.scale(&delta.vertical, by: config.speedMultiplier, residual: &residualVertical)
         Self.scale(&delta.horizontal, by: config.speedMultiplier, residual: &residualHorizontal)
-        return .rewrite(delta)
+        // 결과가 같으면 원본을 건드리지 않는다. 설정 항목을 따져 판단하지 않아 새 옵션이 빠질 수 없다.
+        return delta == input ? .passThrough : .rewrite(delta)
     }
 
     mutating func reset() {
         residualVertical = 0
         residualHorizontal = 0
-    }
-
-    private static func changesScroll(_ c: ScrollConfig) -> Bool {
-        c.invertVertical || c.invertHorizontal || c.speedMultiplier != 1.0
-            || c.linearScroll || c.smoothEnabled
     }
 
     /// 비연속(휠) 이벤트는 앱이 line만 honor하는 경우가 많아, 필드를 고치는 대신 연속 픽셀로 합성한다.
@@ -85,6 +79,6 @@ struct ScrollEngine {
 
     /// smoothness(0..1, 높을수록 부드러움) → 프레임당 소진 비율(0.35 거침 .. 0.08 부드러움).
     private static func fraction(smoothness: Double) -> Double {
-        0.35 - 0.27 * max(0, min(1, smoothness))
+        0.35 - 0.27 * smoothness
     }
 }

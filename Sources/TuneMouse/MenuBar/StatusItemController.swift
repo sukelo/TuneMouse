@@ -111,12 +111,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private func refreshDynamicItems() {
         enableItem.state = appState.isEnabled ? .on : .off
 
-        // 현재 앱 + 앱별 스크롤 통과 상태
+        // 현재 앱 + 그 앱의 스크롤 끔 상태
         if let front = frontApp {
             currentAppItem.title = "현재 앱: \(front.name)"
             appScrollToggleItem.isEnabled = true
-            let resolved = scrollSettings.settings.resolved(forBundleID: front.id)
-            appScrollToggleItem.state = resolved.passthrough ? .on : .off
+            appScrollToggleItem.state = scrollSettings.settings[isOff: front.id] ? .on : .off
         } else {
             currentAppItem.title = "현재 앱: —"
             appScrollToggleItem.isEnabled = false
@@ -153,22 +152,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         appState.isEnabled.toggle()
     }
 
-    /// 현재 앱의 "스크롤 통과(가공 끄기)"를 즉석 토글.
-    /// 새 오버라이드는 전역값 복사 기반(Phase 6 모델). 토글 해제로 전역과 같아지면 항목 제거.
+    /// 현재 앱의 스크롤 가공을 즉석에서 끄고 켠다. 따로 설정한 값은 그대로 남는다.
     @objc private func toggleAppScroll() {
         guard let front = frontApp else { return }
-        var config = scrollSettings.settings.perApp[front.id] ?? scrollSettings.settings.global
-        config.passthrough.toggle()
-        if config == scrollSettings.settings.global {
-            scrollSettings.settings.perApp[front.id] = nil
-        } else {
-            scrollSettings.settings.perApp[front.id] = config
-        }
+        scrollSettings.settings[isOff: front.id].toggle()
     }
 
     @objc private func handlePermission() {
-        AccessibilityPermission.promptIfNeeded()
-        AccessibilityPermission.openSystemSettings()
+        AccessibilityPermission.request()
     }
 
     @objc private func openSettings() {

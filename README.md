@@ -39,7 +39,7 @@ TuneMouse는 **접근성(Accessibility) 권한**을 요구합니다. 이 권한�
 - **창 제목을 읽지 않습니다.** 창의 위치·PID·레이어만 읽으므로 **화면 기록 권한이 필요 없습니다.**
 - **네트워크 통신이 없습니다.** 서버 연결, 텔레메트리, 자동 업데이트 전부 없습니다. 의존성 패키지도 0개입니다.
 
-**설정 저장** — 로컬 `UserDefaults`(`com.tunemouse.TuneMouse`)에만 저장됩니다.
+**설정 저장** — 로컬 `UserDefaults`(`com.tunemouse.TuneMouse`)에만 저장됩니다. 읽지 못한 설정은 그 항목만 건너뛰고, 원본을 `*.corrupted` 키에 남깁니다.
 
 권한을 주기 전에 직접 확인하고 싶다면 이벤트 탭 구독 목록은 `Sources/TuneMouse/EventTap/SystemEventTap.swift`, 통과 규칙은 `EventClassifier.swift`를 보면 됩니다.
 

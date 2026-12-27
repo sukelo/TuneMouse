@@ -18,12 +18,12 @@ final class ScrollProcessor {
         self.logsEvents = logsEvents
     }
 
-    /// `bundleID`는 커서 아래 앱. 앱별 오버라이드가 있을 때만 평가된다.
+    /// `bundleID`는 커서 아래 앱. 앱별 규칙이 있을 때만 평가된다.
     func process(_ event: CGEvent, bundleID: @autoclosure () -> String?) -> ProcessResult {
         var target: String?
         let config = settings.resolved(forBundleID: { target = bundleID(); return target }())
         let input = ScrollDelta(event: event)
-        let output = engine.process(input, config: config)
+        let output = config.map { engine.process(input, config: $0) } ?? .passThrough // nil = 끈 앱
 
         if logsEvents {
             Log.tap.debug("scroll \(input.description, privacy: .public) → \(String(describing: output), privacy: .public) app=\(target ?? "-", privacy: .public)")

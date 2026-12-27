@@ -141,17 +141,12 @@ import Testing
 
     // MARK: 앱별
 
-    @Test func passthroughAppKeepsOriginal() {
-        let processor = recorder.scroll(
-            config {
-                $0.invertVertical = true
-                $0.linearScroll = true
-            },
-            perApp: ["game": config {
-                $0.passthrough = true
-                $0.invertVertical = true
-                $0.smoothEnabled = true
-            }])
+    @Test func offAppKeepsOriginal() {
+        let processor = recorder.scroll(config {
+            $0.invertVertical = true
+            $0.linearScroll = true
+        }, perApp: ["game": config { $0.smoothEnabled = true }])
+        processor.settings[isOff: "game"] = true
         let event = wheel(2)
         #expect(run(processor, event, app: "game").isPass)
         #expect(Raw.vertical(event) == Raw(2, 20, 2.0))
@@ -159,7 +154,7 @@ import Testing
         #expect(run(processor, wheel(2), app: "other").isDiscard)
     }
 
-    @Test func appLookupOnlyWhenOverridesExist() {
+    @Test func appLookupOnlyWhenRulesExist() {
         var lookups = 0
         func app() -> String? {
             lookups += 1
@@ -170,9 +165,64 @@ import Testing
         _ = recorder.scroll(config { $0.invertVertical = true }).process(wheel(1), bundleID: app())
         #expect(lookups == 0)
 
-        settings.perApp["a"] = ScrollConfig()
+        settings.addApp("a")
         _ = settings.resolved(forBundleID: app())
         #expect(lookups == 1)
+
+        // 끈 앱만 있어도 조회해야 끔이 먹는다.
+        settings.removeApp("a")
+        settings[isOff: "a"] = true
+        #expect(settings.resolved(forBundleID: app()) == nil)
+        #expect(lookups == 2)
+    }
+
+    @Test func turningBackOnFollowsCurrentGlobal() {
+        var settings = ScrollSettings()
+        settings.global.speedMultiplier = 2
+        settings[isOff: "a"] = true
+        settings.global.speedMultiplier = 3
+        #expect(settings.resolved(forBundleID: "a") == nil) // 글로벌만 바꿔도 끔은 유지
+        #expect(settings.appIDs == ["a"])
+
+        settings[isOff: "a"] = false
+        #expect(settings.resolved(forBundleID: "a")?.speedMultiplier == 3)
+        #expect(settings.appIDs.isEmpty)
+    }
+
+    @Test func turningBackOnKeepsAppSettings() {
+        var settings = ScrollSettings()
+        settings[app: "a"] = config { $0.speedMultiplier = 2 }
+        settings[isOff: "a"].toggle()
+        settings.global.speedMultiplier = 3
+        settings[isOff: "a"].toggle()
+        #expect(settings.resolved(forBundleID: "a")?.speedMultiplier == 2)
+    }
+
+    @Test func addAppCopiesGlobalOnceAndRemoveClearsBoth() {
+        var settings = ScrollSettings()
+        settings.global.invertVertical = true
+        settings.addApp("b")
+        #expect(settings.perApp["b"] == settings.global)
+
+        settings.global.speedMultiplier = 3
+        settings.addApp("b")
+        #expect(settings.perApp["b"]?.speedMultiplier == 1)
+
+        settings[isOff: "b"] = true
+        settings[isOff: "a"] = true
+        #expect(settings.appIDs == ["a", "b"])
+        settings.removeApp("b")
+        #expect(settings.appIDs == ["a"])
+        #expect(settings.perApp.isEmpty)
+    }
+
+    // MARK: 바꾸는 것이 없을 때
+
+    @Test func nothingToChangePassesEvenWithLeftoverRemainder() {
+        var engine = ScrollEngine()
+        let delta = ScrollDelta(event: wheel(1, -1))
+        _ = engine.process(delta, config: config { $0.speedMultiplier = 1.5 }) // 잔차가 남는다
+        #expect(engine.process(delta, config: ScrollConfig()) == .passThrough)
     }
 
     // MARK: 끄기
@@ -205,6 +255,19 @@ import Testing
         engaged = true
         animator.tick()
         #expect(posts == 1)
+    }
+
+    @Test func hugeAccumulatedDistanceDoesNotTrap() {
+        for sign in [1.0, -1.0] {
+            var posted: [(Int32, Int32)] = []
+            let animator = SmoothScrollAnimator(post: { posted.append(($0, $1)) })
+            // line 32767 × 노치당 200px × 5배가 200번 쌓인 거리
+            animator.add(vertical: sign * 32767 * 1000 * 200, horizontal: -sign * 1e300, fraction: 0.35)
+            animator.tick()
+            animator.reset()
+            #expect(posted.map(\.0) == [sign > 0 ? .max : .min])
+            #expect(posted.map(\.1) == [sign > 0 ? .min : .max])
+        }
     }
 
     @Test func synthesizedScrollIsContinuousAndMarked() throws {

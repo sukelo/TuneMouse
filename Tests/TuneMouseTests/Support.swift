@@ -79,15 +79,14 @@ final class Recorder {
             emitted.append(Pixels(vertical: v, horizontal: h))
         })
         processor.settings.global = global
-        processor.settings.perApp = perApp
+        for (id, config) in perApp { processor.settings[app: id] = config }
         return processor
     }
 
     func buttons(_ global: [ButtonMapping] = [],
                  perApp: [String: [ButtonMapping]] = [:]) -> ButtonRemapProcessor {
         let processor = ButtonRemapProcessor(perform: { [unowned self] in actions.append($0) })
-        processor.mappings.global = global
-        processor.mappings.perApp = perApp
+        processor.mappings = ButtonMappings(global: global, perApp: perApp)
         return processor
     }
 

@@ -5,9 +5,6 @@ struct SettingsView: View {
     @ObservedObject var scrollSettings: ScrollSettingsStore
     @ObservedObject var buttonMappings: ButtonMappingStore
 
-    // 창이 떠 있는 동안 권한 상태를 주기적으로 갱신 (시스템 설정에서 허용하면 즉시 반영)
-    private let permissionTimer = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
-
     var body: some View {
         VStack(spacing: 0) {
             // 권한 미허용이면 모든 탭 위에 항상 보이게 — 없으면 아무것도 동작하지 않으므로.
@@ -25,13 +22,6 @@ struct SettingsView: View {
             .padding(.top, 10)
         }
         .frame(width: 500, height: 600)
-        .onAppear {
-            appState.refreshAccessibility()
-            appState.refreshLaunchAtLogin()
-        }
-        .onReceive(permissionTimer) { _ in
-            appState.refreshAccessibility()
-        }
     }
 
     // MARK: 탭 공통 스크롤 컨테이너
@@ -94,10 +84,7 @@ struct SettingsView: View {
                 } else {
                     Text("마우스 휠·버튼을 가공하려면 접근성 권한이 필요합니다.")
                         .font(.callout).foregroundStyle(.secondary)
-                    Button("시스템 설정 열기") {
-                        AccessibilityPermission.promptIfNeeded()
-                        AccessibilityPermission.openSystemSettings()
-                    }
+                    Button("시스템 설정 열기") { AccessibilityPermission.request() }
                 }
             }
         }
@@ -152,10 +139,7 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("시스템 설정 열기") {
-                AccessibilityPermission.promptIfNeeded()
-                AccessibilityPermission.openSystemSettings()
-            }
+            Button("시스템 설정 열기") { AccessibilityPermission.request() }
             .controlSize(.small)
         }
         .padding(12)
