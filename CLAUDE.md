@@ -60,7 +60,7 @@ TuneMouse는 Mac Mouse Fix 류의 macOS 마우스 향상 앱(메뉴바 앱)이�
 - **버튼 동작**: `ActionType`에 케이스를 더하면 컴파일러가 알려 주는 곳(`ActionType.displayString`, `ButtonRemapProcessor.fire`) + 화면의 동작 고르기(`ButtonMappingView`).
 - **저장되는 타입의 항목**: 기본값을 프로퍼티 선언에 주고 `read`로 읽는다. `CodingKeys`를 손으로 쓰지 않는다(컴파일러가 만들어야 저장에서 빠지지 않는다). `decode`로 읽는 필수 항목을 새로 만들면 옛 저장본의 그 항목이 버려진다.
 
-빠뜨리면 `SettingsStorageTests`가 실패한다.
+읽기·표본·요약을 빠뜨리면 `SettingsStorageTests`가 실패한다. 계산과 편집기는 테스트가 알려 주지 않는다.
 
 ## 구현 순서 (전 단계 완료)
 

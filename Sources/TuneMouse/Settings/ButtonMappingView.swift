@@ -27,8 +27,8 @@ struct ButtonMappingSection: View {
             appState.isCapturingButton = recording
         }
         // 프리셋으로 바꾸면 캡처 버튼이 사라진다 — 녹화를 남기면 보이지 않는 채로 키를 삼킨다.
-        .onChange(of: usePreset) { _, preset in
-            if preset { recorder.stop() }
+        .onChange(of: usePreset) { _, isPreset in
+            if isPreset { recorder.stop() }
         }
         .onDisappear {
             recorder.stop()

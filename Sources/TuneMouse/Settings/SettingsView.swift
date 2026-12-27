@@ -140,7 +140,7 @@ struct SettingsView: View {
             }
             Spacer()
             Button("시스템 설정 열기") { AccessibilityPermission.request() }
-            .controlSize(.small)
+                .controlSize(.small)
         }
         .padding(12)
         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
